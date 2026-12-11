@@ -1,0 +1,91 @@
+##! experimental { givens access_modifiers }
+
+// Dashboard filters (givens) and the queries that fill their dropdowns.
+// Each suggest query applies the OTHER filters, so the options narrow as you
+// filter (for example, home_state follows home_country). An empty value means
+// "no filter".
+
+import "results.malloy"
+
+given:
+  # label="Age group" control=multiselect suggest { query=age_group_suggest dimension=age_group }
+  AGE_GROUP :: filter<string> is f''
+  # label="Gender" control=select suggest { query=gender_suggest dimension=gender_label }
+  GENDER :: filter<string> is f''
+  # label="Home country" control=select suggest { query=country_suggest dimension=home_country }
+  COUNTRY :: filter<string> is f''
+  # label="Home state / province" control=select suggest { query=state_suggest dimension=home_state }
+  STATE :: filter<string> is f''
+  # label="Spokane area" control=select suggest { query=local_suggest dimension=local_area }
+  LOCAL_AREA :: filter<string> is f''
+  # label="Race years" range_min=2001 range_max=2026
+  YEAR_RANGE :: filter<number> is f'[2001 to 2026]'
+
+#" Age groups in age order, narrowed by the other filters.
+query: age_group_suggest is results -> {
+  where:
+    gender_label ~ $GENDER,
+    home_country ~ $COUNTRY,
+    home_state ~ $STATE,
+    local_area ~ $LOCAL_AREA,
+    race_year ~ $YEAR_RANGE
+  group_by: age_group
+  aggregate: sort_key is min(age_group_order)
+  order_by: sort_key
+}
+
+#" Gender labels, narrowed by the other filters.
+query: gender_suggest is results -> {
+  where:
+    age_group ~ $AGE_GROUP,
+    home_country ~ $COUNTRY,
+    home_state ~ $STATE,
+    local_area ~ $LOCAL_AREA,
+    race_year ~ $YEAR_RANGE
+  group_by: gender_label
+  aggregate: finisher_count
+  order_by: finisher_count desc
+}
+
+#" Home countries by number of finishers, narrowed by the other filters.
+query: country_suggest is results -> {
+  where:
+    age_group ~ $AGE_GROUP,
+    gender_label ~ $GENDER,
+    home_state ~ $STATE,
+    local_area ~ $LOCAL_AREA,
+    race_year ~ $YEAR_RANGE
+  group_by: home_country
+  aggregate: finisher_count
+  order_by: finisher_count desc
+}
+
+#" Home states and provinces by number of finishers. Narrows to the chosen country.
+query: state_suggest is results -> {
+  where:
+    home_state is not null,
+    home_country ~ $COUNTRY,
+    age_group ~ $AGE_GROUP,
+    gender_label ~ $GENDER,
+    local_area ~ $LOCAL_AREA,
+    race_year ~ $YEAR_RANGE
+  group_by: home_state
+  aggregate: finisher_count
+  order_by: finisher_count desc
+  limit: 500
+}
+
+#" Spokane area (Washington finishers only): Spokane County or Elsewhere in Washington.
+#" The dashboard shows this filter only when Home state is WA.
+query: local_suggest is results -> {
+  where:
+    local_area is not null,
+    age_group ~ $AGE_GROUP,
+    gender_label ~ $GENDER,
+    home_country ~ $COUNTRY,
+    home_state ~ $STATE,
+    race_year ~ $YEAR_RANGE
+  group_by: local_area
+  aggregate: finisher_count
+  order_by: finisher_count desc
+}

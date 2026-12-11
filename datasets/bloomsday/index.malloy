@@ -1,0 +1,5 @@
+##" Lilac Bloomsday Run (Spokane, WA) results, 2001-2026: one row per finisher, with no names, bib numbers, finish places or runner IDs. Ages are grouped and very small places are grouped as Other.
+## dataset { title="Bloomsday Results" }
+
+import { results } from 'results.malloy'
+export { results }

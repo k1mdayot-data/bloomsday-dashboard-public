@@ -1,0 +1,131 @@
+##! experimental.access_modifiers
+
+// Semantic model over the public results.parquet. The file has no names, bib
+// numbers, finish places or runner IDs, and no key column. Raw columns are read
+// with a raw_ prefix and kept internal; the public fields below are the readable,
+// documented versions.
+
+#" One row per Bloomsday finisher per year, 2001-2026: finish times, age groups and home towns, with no names or IDs.
+#(agent) Grain: one row per finisher per race year. finisher_count is rows. There is no runner ID, so repeat runners cannot be followed across years.
+#(agent) Virtual = 2020, 2021, and the virtual part of 2022. The 2022 virtual runners were identified during cleaning, before the public file was made, as the 2022 rows with no finishing place (inferred; no source column says virtual; 5,275 rows vs 5,276 in Bloomsday's table). Virtual-year times (all at or under 3:59:59) are not comparable with in-person times. Unplaced rows in 2023-2026 were not classified and count as in-person.
+#(agent) The finish-time measures already exclude virtual rows and the Under 5 age group (mostly strollers): they use every other age group, including Unknown (39 in-person rows have no age). Filter age_group != 'Under 5' yourself when using finish_seconds directly.
+#(agent) Home cities with fewer than 10 rows in the whole file are grouped as 'OTHER (SMALL PLACE)', and state values with fewer than 5 rows as 'OTHER'.
+#(agent) Use local_area (or is_local) for Spokane County vs. elsewhere in Washington. It was computed before rare cities were grouped, so do not derive it from home_city.
+#(agent) About 98.4% of finishers are from the U.S., 1.5% from Canada (mostly AB and BC), and under 0.1% other or Unknown. Use home_country for location; 'Unknown' and 'International (other)' are not real countries.
+source: results is duckdb.sql("""
+  SELECT
+    year            AS raw_year,
+    gender          AS raw_gender,
+    age_group       AS raw_age_group,
+    city            AS raw_city,
+    state           AS raw_state,
+    country         AS raw_country,
+    finish_seconds  AS raw_finish_seconds,
+    era             AS raw_era,
+    local_area      AS raw_local_area
+  FROM 'datasets/bloomsday/results.parquet'
+""") include {
+  internal: *
+} extend {
+  // ---------- When ----------
+  #" The race year, 2001 to 2026.
+  dimension: race_year is raw_year
+
+  #" The decade of the race: 2000s (2001-2009), 2010s, or 2020s (2020-2026).
+  dimension: decade is
+    pick '2000s' when raw_year < 2010
+    pick '2010s' when raw_year < 2020
+    else '2020s'
+
+  #" True for in-person results, false for virtual ones. Virtual = 2020, 2021, and the virtual part of 2022. The 2022 virtual runners were identified during cleaning, before the public file was made, as the 2022 rows with no finishing place (inferred; no source column says virtual; 5,275 rows vs 5,276 in Bloomsday's table). Virtual-year results are not comparable with in-person times.
+  dimension: is_in_person is raw_era = 'in_person'
+
+  #" Race format: 'in_person' or 'virtual'. Virtual = 2020, 2021, and the virtual part of 2022. The 2022 virtual runners were identified during cleaning, before the public file was made, as the 2022 rows with no finishing place (inferred; no source column says virtual; 5,275 rows vs 5,276 in Bloomsday's table).
+  dimension: race_format is raw_era
+
+  // ---------- Who ----------
+  #" Gender as Female, Male, or Unspecified (Unspecified appears only in 2026).
+  dimension: gender_label is
+    pick 'Female' when raw_gender = 'F'
+    pick 'Male' when raw_gender = 'M'
+    else 'Unspecified'
+
+  #" Age band: Under 5, 5-9, 10-14, 15-19, then 10-year bands to 70-79, then 80+. 'Unknown' when age was missing (39 rows). The Under 5 group includes strollers; exclude it from finish-time analysis, because those times reflect whoever pushed the stroller.
+  dimension: age_group is raw_age_group
+
+  #" Sort order for age_group (1 = Under 5 ... 11 = 80+, 99 = Unknown). Use it to order age bands.
+  dimension: age_group_order is
+    pick 1 when raw_age_group = 'Under 5'
+    pick 2 when raw_age_group = '5-9'
+    pick 3 when raw_age_group = '10-14'
+    pick 4 when raw_age_group = '15-19'
+    pick 5 when raw_age_group = '20-29'
+    pick 6 when raw_age_group = '30-39'
+    pick 7 when raw_age_group = '40-49'
+    pick 8 when raw_age_group = '50-59'
+    pick 9 when raw_age_group = '60-69'
+    pick 10 when raw_age_group = '70-79'
+    pick 11 when raw_age_group = '80+'
+    else 99
+
+  // ---------- Where from ----------
+  #" Home city, already cleaned: upper case, with every run of punctuation and spaces turned into one space, then trimmed. So COEUR D'ALENE and COEUR D ALENE are one value. Different spellings (MT VERNON vs MOUNT VERNON) stay separate. Cities with fewer than 10 rows in the whole file are grouped as 'OTHER (SMALL PLACE)'. Empty for 11 rows.
+  dimension: home_city is raw_city
+
+  #" Home state or province code in upper case (e.g. WA, ID, BC). Values with fewer than 5 rows in the whole file are grouped as 'OTHER'; ZZ is kept. Values outside the U.S. and Canada are often codes or placeholders.
+  dimension: home_state is raw_state
+
+  #" Home country derived from the state field: US, CA (Canada), a few other country codes, 'International (other)' (placeholder ZZ), or 'Unknown'. About 98.4% are U.S.
+  dimension: home_country is raw_country
+
+  #" True if the home city is in Spokane County, WA (local_area = 'Spokane County'). Matches common spellings and typos of Spokane County places; approximate.
+  dimension: is_local is (raw_local_area = 'Spokane County') ?? false
+
+  #" Spokane area, for Washington finishers only: 'Spokane County' or 'Elsewhere in Washington'. Empty for finishers from outside Washington. Approximate, based on the home city's spelling. Precomputed in the file from the full city spelling, before rare cities were grouped as 'OTHER (SMALL PLACE)', so rare spellings of Spokane County places still count as Spokane County.
+  dimension: local_area is raw_local_area
+
+  // ---------- Results ----------
+  #" Finish time in seconds. Includes virtual rows and the Under 5 age group; filter them out for performance analysis. Chip timing began in 2006, so times before 2006 are likely gun time and are not directly comparable with later years.
+  dimension: finish_seconds is raw_finish_seconds
+
+  #" Finish time in minutes (finish_seconds / 60). Chip timing began in 2006, so times before 2006 are likely gun time and are not directly comparable with later years.
+  dimension: finish_minutes is raw_finish_seconds / 60.0
+
+  // Internal helper: finish time only for in-person rows outside the Under 5 group (Unknown age included).
+  internal dimension: performance_seconds is
+    pick raw_finish_seconds when raw_era = 'in_person' and raw_age_group != 'Under 5'
+    else null
+
+  // ---------- Measures ----------
+  #" Number of finishers (rows). All 26 years total 1,016,823.
+  measure: finisher_count is count()
+
+  #" Median finish time in seconds. In-person rows only (excludes virtual rows; Virtual = 2020, 2021, and the virtual part of 2022. The 2022 virtual runners were identified during cleaning, before the public file was made, as the 2022 rows with no finishing place (inferred; no source column says virtual; 5,275 rows vs 5,276 in Bloomsday's table).) and excludes the Under 5 age group (mostly strollers), so it covers ages 5+ or Unknown. Chip timing began in 2006, so times before 2006 are likely gun time and are not directly comparable with later years.
+  measure: median_finish_seconds is
+    list_median!number(string_split!(string_agg(performance_seconds::string, ','), ',')::"INTEGER[]")
+
+  #" Median finish time in minutes. In-person rows only (excludes virtual rows; Virtual = 2020, 2021, and the virtual part of 2022. The 2022 virtual runners were identified during cleaning, before the public file was made, as the 2022 rows with no finishing place (inferred; no source column says virtual; 5,275 rows vs 5,276 in Bloomsday's table).) and excludes the Under 5 age group (mostly strollers), so it covers ages 5+ or Unknown. Chip timing began in 2006, so times before 2006 are likely gun time and are not directly comparable with later years.
+  measure: median_finish_minutes is median_finish_seconds / 60.0
+
+  #" Average finish time in seconds. In-person rows only (excludes virtual rows; Virtual = 2020, 2021, and the virtual part of 2022. The 2022 virtual runners were identified during cleaning, before the public file was made, as the 2022 rows with no finishing place (inferred; no source column says virtual; 5,275 rows vs 5,276 in Bloomsday's table).) and excludes the Under 5 age group (mostly strollers), so it covers ages 5+ or Unknown. Chip timing began in 2006, so times before 2006 are likely gun time and are not directly comparable with later years.
+  measure: avg_finish_seconds is performance_seconds.avg()
+
+  # percent
+  #" Share of finishers who are female (Unspecified gender counts in the total).
+  measure: pct_female is count() { where: raw_gender = 'F' } / count()
+
+  // ---------- Views ----------
+  #" Finishers, median and average finish time, and percent female by year.
+  view: by_year is {
+    group_by: race_year, race_format
+    aggregate: finisher_count, median_finish_seconds, avg_finish_seconds, pct_female
+    order_by: race_year
+  }
+
+  #" Finishers and median finish time by age group, in age order.
+  view: by_age_group is {
+    group_by: age_group, age_group_order
+    aggregate: finisher_count, median_finish_seconds, avg_finish_seconds
+    order_by: age_group_order
+  }
+}

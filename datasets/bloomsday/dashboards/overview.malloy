@@ -1,0 +1,113 @@
+##! experimental { givens access_modifiers }
+
+// Bloomsday overview: the first dashboard page.
+// The page layout and charts live in overview.jsx (Vega-Lite charts). Every
+// query below reads from `filtered`, so the six filters apply to all tiles.
+
+import "../results.malloy"
+import "../givens.malloy"
+
+// One place for the filters: every tile query starts from this source.
+source: filtered is results extend {
+  where:
+    age_group ~ $AGE_GROUP,
+    gender_label ~ $GENDER,
+    home_country ~ $COUNTRY,
+    home_state ~ $STATE,
+    local_area ~ $LOCAL_AREA,
+    race_year ~ $YEAR_RANGE
+}
+
+#" Who ran Bloomsday 2001-2026, how fast, and where they came from. See "About this data" at the bottom of the page.
+# artifact { title="Bloomsday Finishers, 2001-2026" autorun=false } dashboard { columns=4 }
+query: overview is filtered -> {
+  # colspan=1
+  aggregate:
+    # label="Finishers"
+    finisher_count
+    # label="Median finish time (seconds)"
+    median_finish_seconds
+    # label="Female share"
+    pct_female
+}
+
+#" Finishers per year, split into in-person and virtual (2022 has both).
+query: finishers_by_year is filtered -> {
+  group_by:
+    race_year
+    race_format_label is pick 'Virtual' when race_format = 'virtual' else 'In person'
+  aggregate: finisher_count
+  order_by: race_year
+}
+
+#" Median finish time (seconds) by year and gender: in-person rows, ages 5+ or unknown. Shown as h:mm (axis) and h:mm:ss (hover).
+#" 'Unspecified' gender (2026 only) is left out. `segment` breaks the line at the virtual years.
+#" Chip timing began in 2006 (dashed marker on the chart).
+query: median_time_by_gender is filtered -> {
+  where: is_in_person, gender_label != 'Unspecified'
+  group_by:
+    race_year
+    gender_label
+    race_format_label is pick 'Virtual' when race_format = 'virtual' else 'In person'
+    segment is pick '2001-2019' when race_year < 2020 else '2022-2026'
+  aggregate: median_finish_seconds
+  order_by: race_year, gender_label
+}
+
+#" Each age group's share of the year's finishers, in age order (2022 in-person and virtual combined).
+query: age_mix_by_year is filtered -> {
+  group_by:
+    race_year
+    age_group
+  aggregate:
+    finisher_count
+    # Race format of the year's rows, as one label per point (2022 = Mixed). Not grouped, so 2022 is not split.
+    race_format_label is
+      pick 'Virtual' when count() { where: race_format = 'virtual' } = count()
+      pick 'In person' when count() { where: race_format = 'virtual' } = 0
+      else 'Mixed (in person and virtual)'
+    age_share is finisher_count / all(finisher_count, race_year)
+    age_sort is min(age_group_order)
+  order_by: race_year, age_sort
+}
+
+#" Each gender's share of the year's finishers (2022 in-person and virtual combined).
+query: gender_share_by_year is filtered -> {
+  group_by:
+    race_year
+    gender_series is pick 'Unspecified (2026 only)' when gender_label = 'Unspecified' else gender_label
+  aggregate:
+    finisher_count
+    # Race format of the year's rows, as one label per point (2022 = Mixed). Not grouped, so 2022 is not split.
+    race_format_label is
+      pick 'Virtual' when count() { where: race_format = 'virtual' } = count()
+      pick 'In person' when count() { where: race_format = 'virtual' } = 0
+      else 'Mixed (in person and virtual)'
+    gender_share is finisher_count / all(finisher_count, race_year)
+  order_by: race_year
+}
+
+#" Top 15 home states and provinces other than Washington, plus Washington's total.
+query: top_home_states is filtered -> {
+  aggregate:
+    washington_finishers is finisher_count { where: home_state = 'WA' and home_country = 'US' }
+    finisher_count
+  nest: states is {
+    where: home_state is not null and not (home_state = 'WA' and home_country = 'US')
+    group_by: state_label is concat(home_state, ' (', home_country, ')')
+    aggregate: finisher_count
+    order_by: finisher_count desc
+    limit: 15
+  }
+}
+
+#" Top 15 home cities in the chosen state or province (replaces the states chart when one state is picked).
+#" home_city is already cleaned (case, punctuation and spacing normalized), so COEUR D'ALENE and COEUR D ALENE are one bar.
+#" Cities with fewer than 10 rows in the whole file are grouped as 'OTHER (SMALL PLACE)', which is left out of this chart.
+query: top_home_cities is filtered -> {
+  where: home_city is not null and home_city != 'OTHER (SMALL PLACE)'
+  group_by: city_label is home_city
+  aggregate: finisher_count
+  order_by: finisher_count desc
+  limit: 15
+}
