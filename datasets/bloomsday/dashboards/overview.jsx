@@ -105,6 +105,11 @@ function clockTicks(values) {
   return ticks;
 }
 
+// The band, marker and their labels get one blank row of their own. Without it
+// they inherit the chart's rows and are drawn once per row in the same spot,
+// which makes the labels look doubled or bold.
+const ONE_ROW = { values: [{}] };
+
 function medianSpec(showVirtualBand, showChipMarker, ticks) {
   const lines = {
     transform: [{ calculate: HMS_CALC("median_finish_seconds"), as: "median_hms" }],
@@ -141,10 +146,12 @@ function medianSpec(showVirtualBand, showChipMarker, ticks) {
   if (showVirtualBand) {
     layers.push(
       {
+        data: ONE_ROW,
         mark: { type: "rect", color: GOLD_TINT },
         encoding: { x: { datum: 2019.5, type: "quantitative" }, x2: { datum: 2021.5 } },
       },
       {
+        data: ONE_ROW,
         mark: { type: "text", color: INK_2, fontSize: 11, baseline: "top", dy: 4 },
         encoding: {
           x: { datum: 2020.5, type: "quantitative" },
@@ -158,10 +165,12 @@ function medianSpec(showVirtualBand, showChipMarker, ticks) {
   if (showChipMarker) {
     layers.push(
       {
+        data: ONE_ROW,
         mark: { type: "rule", color: CORAL, strokeWidth: 1.5, strokeDash: [4, 3] },
         encoding: { x: { datum: 2006, type: "quantitative" } },
       },
       {
+        data: ONE_ROW,
         mark: { type: "text", color: INK_2, fontSize: 11, align: "left", baseline: "top", dx: 4, dy: 4 },
         encoding: {
           x: { datum: 2006, type: "quantitative" },
@@ -523,9 +532,15 @@ function FilterBar({ applied }) {
 
 function CitiesChart({ givens }) {
   const { rows, loading, error } = useQuery({ query: "top_home_cities", givens });
+  // Total finishers for the same filters, to tell "every place is rare" apart
+  // from "nothing matches" when the cities chart has no bars.
+  const total = useQuery({ query: "overview", givens });
   if (error) return <p style={{ color: "var(--dash-danger)" }}>{String(error.message ?? error)}</p>;
   if (loading && !rows) return <p style={{ color: INK_2 }}>Loading…</p>;
-  if (!rows?.length) return <p style={{ color: INK_2 }}>No home cities match these filters.</p>;
+  if (!rows?.length) {
+    const any = (total.rows?.[0]?.finisher_count ?? 0) > 0;
+    return <p style={{ color: INK_2 }}>{any ? "Too few places to list for this selection." : "No home cities match these filters."}</p>;
+  }
   return <TipChart spec={citiesSpec} data={rows} />;
 }
 
@@ -540,6 +555,7 @@ const ABOUT = [
   "The pace KPI is an estimate: median time ÷ 7.46 miles (12 km).",
   "With no filters: Finishers = all 1,016,823 rows. Median and pace = the 949,058 in-person rows with ages 5+ or unknown.",
   "This public data has no names, bib numbers, finish places or runner IDs. Ages are grouped, and very small places are grouped as 'Other'.",
+  "Place names are cleaned (case, punctuation, spacing), so COEUR D'ALENE and COEUR D ALENE count as one place. Other spelling differences are not merged.",
   "Counts come from the results file and may differ slightly from Bloomsday's published totals. The 2020 and 2021 counts differ more; the cause is unconfirmed.",
   "Countries: about 98.4% U.S., 1.5% Canada (mostly AB and BC), under 0.1% other/Unknown. State code ZZ = \"International (other)\".",
   "No runner names are shown.",
@@ -617,11 +633,12 @@ export default function Dashboard({ dashboard, givens }) {
 
         {oneState ? (
           <Card wide title={`Top 15 home cities in ${oneState}`}
-            note="Case, punctuation and spacing are cleaned up, so COEUR D'ALENE and COEUR D ALENE count as one city. Other spelling differences (MT VERNON, MOUNT VERNON) are not merged.">
+            note="Top 15 places in the selected state. Places with fewer than 10 finishers in the whole file are not listed.">
             <CitiesChart givens={givens} />
           </Card>
         ) : (
-          <Card wide title="Top 15 states and provinces outside Washington">
+          <Card wide title="Top 15 states and provinces outside Washington"
+            note="State values with fewer than 5 rows in the whole file are grouped as OTHER.">
             <StatesChart givens={givens} />
           </Card>
         )}
