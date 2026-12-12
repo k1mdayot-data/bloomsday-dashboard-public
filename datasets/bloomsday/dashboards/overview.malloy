@@ -116,3 +116,16 @@ query: top_home_cities is filtered -> {
   order_by: finisher_count desc, city_label
   limit: 15
 }
+
+#" Finishers by U.S. home state code, for the home-state map (shown when no single state is picked).
+#" One row: the total of ALL filtered results (the share's denominator) plus a nest of U.S. state codes.
+#" The page draws only the 50 states; DC, territories, military codes and leftover codes are dropped there.
+query: home_state_map is filtered -> {
+  aggregate: finisher_count
+  nest: states is {
+    where: home_country = 'US' and home_state is not null
+    group_by: home_state
+    aggregate: finisher_count
+    order_by: finisher_count desc, home_state
+  }
+}
