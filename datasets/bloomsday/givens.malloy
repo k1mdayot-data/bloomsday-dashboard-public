@@ -21,9 +21,11 @@ given:
   # label="Race years" range_min=2001 range_max=2026
   YEAR_RANGE :: filter<number> is f'[2001 to 2026]'
 
-#" Age groups in age order, narrowed by the other filters.
+#" Age groups in age order, narrowed by the other filters. 'Unknown' is left out
+#" of the filter's options only; it still counts everywhere (charts, legend, totals).
 query: age_group_suggest is results -> {
   where:
+    age_group != 'Unknown',
     gender_label ~ $GENDER,
     home_country ~ $COUNTRY,
     home_state ~ $STATE,

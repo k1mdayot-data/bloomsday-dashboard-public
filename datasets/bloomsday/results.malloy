@@ -75,6 +75,18 @@ source: results is duckdb.sql("""
   #" Home state or province code in upper case (e.g. WA, ID, BC). Values with fewer than 5 rows in the whole file are grouped as 'OTHER'; ZZ is kept. Values outside the U.S. and Canada are often codes or placeholders.
   dimension: home_state is raw_state
 
+  // Keep this list in step with US_STATES, CANADA and OTHER_STATES in
+  // dashboards/overview.jsx (the Home state / province dropdown).
+  #" True when home_state is a recognizable code: one of the 50 U.S. states or DC, a Canadian province or territory, a U.S. territory (PR, GU, VI, AS, MP), an Armed Forces code (AA, AE, AP), ZZ ('International (other)') or OTHER (small groups). False for leftover codes such as numbers, '-', 'B.' or two-letter codes that are not states. Null when home_state is empty.
+  dimension: home_state_recognized is raw_state = (
+    'AL' | 'AK' | 'AZ' | 'AR' | 'CA' | 'CO' | 'CT' | 'DE' | 'DC' | 'FL' | 'GA' | 'HI' | 'ID' |
+    'IL' | 'IN' | 'IA' | 'KS' | 'KY' | 'LA' | 'ME' | 'MD' | 'MA' | 'MI' | 'MN' | 'MS' | 'MO' |
+    'MT' | 'NE' | 'NV' | 'NH' | 'NJ' | 'NM' | 'NY' | 'NC' | 'ND' | 'OH' | 'OK' | 'OR' | 'PA' |
+    'RI' | 'SC' | 'SD' | 'TN' | 'TX' | 'UT' | 'VT' | 'VA' | 'WA' | 'WV' | 'WI' | 'WY' |
+    'AB' | 'BC' | 'MB' | 'NB' | 'NL' | 'NS' | 'NT' | 'NU' | 'ON' | 'PE' | 'QC' | 'SK' | 'YT' |
+    'PR' | 'GU' | 'VI' | 'AS' | 'MP' | 'AA' | 'AE' | 'AP' | 'ZZ' | 'OTHER'
+  )
+
   #" Home country derived from the state field: US, CA (Canada), a few other country codes, 'International (other)' (placeholder ZZ), or 'Unknown'. About 98.4% are U.S.
   dimension: home_country is raw_country
 

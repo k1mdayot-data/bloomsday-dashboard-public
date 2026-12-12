@@ -88,13 +88,16 @@ query: gender_share_by_year is filtered -> {
 }
 
 #" Top 15 home states and provinces other than Washington, plus Washington's total.
+#" Unrecognized state codes (numbers, '-', 'B.', codes that are not states) are combined into one bar, 'Other'.
 query: top_home_states is filtered -> {
   aggregate:
     washington_finishers is finisher_count { where: home_state = 'WA' and home_country = 'US' }
     finisher_count
   nest: states is {
     where: home_state is not null and not (home_state = 'WA' and home_country = 'US')
-    group_by: state_label is concat(home_state, ' (', home_country, ')')
+    group_by: state_label is
+      pick concat(home_state, ' (', home_country, ')') when home_state_recognized
+      else 'Other'
     aggregate: finisher_count
     order_by: finisher_count desc
     limit: 15

@@ -529,46 +529,84 @@ const CANADA = {
   NU: "Nunavut", ON: "Ontario", PE: "Prince Edward Island", QC: "Quebec",
   SK: "Saskatchewan", YT: "Yukon",
 };
-// Named codes in "Other / unrecognized": U.S. territories, military mail, ZZ.
-// Any other code (OTHER, foreign or unclear codes) is shown as stored.
+// The "Other" group, in this fixed order (not A-Z): U.S. territories, military
+// mail, then the two placeholders. OTHER is the model's group of state values
+// with fewer than 5 rows; it is shown as "Other (small groups)" with no code.
 const OTHER_STATES = {
   PR: "Puerto Rico", GU: "Guam", VI: "U.S. Virgin Islands", AS: "American Samoa",
   MP: "Northern Mariana Islands", AA: "Armed Forces Americas",
   AE: "Armed Forces Europe", AP: "Armed Forces Pacific", ZZ: "International (other)",
 };
+const OTHER_ORDER = ["PR", "GU", "VI", "AS", "MP", "AA", "AE", "AP", "ZZ", "OTHER"];
 const STATE_NAMES = { ...US_STATES, ...CANADA, ...OTHER_STATES };
+// Only these codes are listed. Every other stored code (numbers, "-", "B.",
+// two-letter codes that are not states, ...) is left out of the dropdown but
+// still counts in every total and chart. Keep in step with
+// home_state_recognized in results.malloy (the states chart's "Other" bar).
+const stateListed = (c) => Object.hasOwn(STATE_NAMES, c) || c === "OTHER";
+// Placeholders, not places: if a country has nothing else, the list shows
+// only "All" and a hint (for example Country = Unknown).
+const statePlace = (c) => c !== "ZZ" && c !== "OTHER";
+const stateLabel = (c) => (c === "OTHER" ? "Other (small groups)" : codeLabel(STATE_NAMES, c));
 const STATE_GROUPS = [
   ["U.S. states and DC", (c) => Object.hasOwn(US_STATES, c)],
   ["Canada", (c) => Object.hasOwn(CANADA, c)],
-  ["Other / unrecognized", () => true],
+  ["Other", (c) => OTHER_ORDER.includes(c), OTHER_ORDER], // always last
 ];
+// Countries A-Z by name, then these two (Unknown last).
+const COUNTRY_LAST = ["International (other)", "Unknown"];
 
 // Option text: "Name (CODE)" when the code is known, else the code as stored.
 const codeLabel = (names, code) => (Object.hasOwn(names, code) ? `${names[code]} (${code})` : code);
 const byText = (a, b) => a.text.localeCompare(b.text, "en", { sensitivity: "base", numeric: true });
+// Sort A-Z by text, except codes in `order` (fixed, in that order) go after.
+const byTextThen = (order = []) => (a, b) => {
+  const ia = order.indexOf(a.code), ib = order.indexOf(b.code);
+  if (ia !== -1 || ib !== -1) return (ia === -1 ? -1 : ib === -1 ? 1 : ia - ib);
+  return byText(a, b);
+};
+const hintStyle = { marginTop: 3, fontSize: 11, lineHeight: 1.3, color: BASALT, whiteSpace: "normal" };
 
-// groups (optional): [[title, test(code)], ...]; a code goes in the first group
-// whose test passes. Empty groups are not drawn.
-function CodeSelect({ given, names, groups, width }) {
+// Options (all optional):
+//   names     code -> name, for "Name (CODE)" option text
+//   label     code -> option text (overrides names)
+//   keep      code -> false leaves the code out of the list (it still counts)
+//   groups    [[title, test(code), order?], ...]; a code goes in the first
+//             group whose test passes. With `order` (a list of codes) that
+//             group keeps that fixed order; otherwise A-Z. Empty groups are
+//             not drawn.
+//   last      codes moved to the end of a flat list, in that order
+//   hasChoice items -> false when nothing worth picking is left; then only
+//             "All" is listed, with `emptyHint` under the box
+function CodeSelect({ given, names = {}, label, keep, groups, last, hasChoice, emptyHint, width }) {
   const { value, set, spec } = useGiven(given);
   const { options, loading } = useOptions(given);
   const current = value ?? "";
-  const items = (loading ? [] : options)
+  const textOf = label ?? ((code) => codeLabel(names, code));
+  let items = (loading ? [] : options)
     .map((o) => String(o))
-    .map((code) => ({ code, value: filters.oneOf(code), text: codeLabel(names, code) }))
-    .sort(byText);
+    .filter((code) => !keep || keep(code))
+    .map((code) => ({ code, value: filters.oneOf(code), text: textOf(code) }))
+    .sort(byTextThen(last));
+  const empty = !loading && hasChoice && !hasChoice(items.map((o) => o.code));
+  if (empty) items = [];
   // Like <Given>: keep the current pick selectable while the list loads or if
   // it is not in the list (for example a value from a shared link).
   const extra = current !== "" && !items.some((o) => o.value === current)
-    ? { value: current, text: (filters.values(current) ?? [current]).map((c) => codeLabel(names, c)).join(", ") }
+    ? { value: current, text: (filters.values(current) ?? [current]).map(textOf).join(", ") }
     : null;
   const option = (o) => <option key={o.value} value={o.value}>{o.text}</option>;
   let body;
   if (groups) {
-    const buckets = groups.map(([title]) => ({ title, list: [] }));
-    for (const o of items) buckets[groups.findIndex(([, test]) => test(o.code))].list.push(o);
+    const buckets = groups.map(([title, , order]) => ({ title, order, list: [] }));
+    for (const o of items) {
+      const i = groups.findIndex(([, test]) => test(o.code));
+      if (i !== -1) buckets[i].list.push(o);
+    }
     body = buckets.filter((b) => b.list.length).map((b) => (
-      <optgroup key={b.title} label={b.title}>{b.list.map(option)}</optgroup>
+      <optgroup key={b.title} label={b.title}>
+        {(b.order ? [...b.list].sort((x, y) => b.order.indexOf(x.code) - b.order.indexOf(y.code)) : b.list).map(option)}
+      </optgroup>
     ));
   } else {
     body = items.map(option);
@@ -581,6 +619,7 @@ function CodeSelect({ given, names, groups, width }) {
         {body}
         {extra && option(extra)}
       </select>
+      {empty && emptyHint && <div style={{ ...hintStyle, ...(width ? { width } : null) }}>{emptyHint}</div>}
     </Field>
   );
 }
@@ -656,8 +695,12 @@ function FilterBar({ applied }) {
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
           <div style={slot(W.AGE_GROUP)}><Given name="AGE_GROUP" style={{ width: W.AGE_GROUP, boxSizing: "border-box" }} /></div>
           <div style={slot(W.GENDER)}><Given name="GENDER" style={fixedSelect(W.GENDER)} /></div>
-          <div style={slot(W.COUNTRY)}><CodeSelect given="COUNTRY" names={COUNTRY_NAMES} width={W.COUNTRY} /></div>
-          <div style={slot(W.STATE)}><CodeSelect given="STATE" names={STATE_NAMES} groups={STATE_GROUPS} width={W.STATE} /></div>
+          <div style={slot(W.COUNTRY)}><CodeSelect given="COUNTRY" names={COUNTRY_NAMES} last={COUNTRY_LAST} width={W.COUNTRY} /></div>
+          <div style={slot(W.STATE)}>
+            <CodeSelect given="STATE" label={stateLabel} keep={stateListed} groups={STATE_GROUPS}
+              hasChoice={(codes) => codes.some(statePlace)}
+              emptyHint="No states or provinces to choose for this country." width={W.STATE} />
+          </div>
           <div style={slot(W.LOCAL_AREA)} aria-hidden={isWA ? undefined : true}>
             {isWA && <Given name="LOCAL_AREA" style={fixedSelect(W.LOCAL_AREA)} />}
           </div>
@@ -775,7 +818,7 @@ export default function Dashboard({ dashboard, givens }) {
           </Card>
         ) : (
           <Card wide title="Top 15 states and provinces outside Washington"
-            note="State values with fewer than 5 results in the whole file are grouped as OTHER.">
+            note="State values with fewer than 5 results in the whole file are grouped as OTHER. Codes that are not a recognizable state or province are combined as Other.">
             <StatesChart givens={givens} />
           </Card>
         )}
