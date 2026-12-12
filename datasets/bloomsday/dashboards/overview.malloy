@@ -99,7 +99,8 @@ query: top_home_states is filtered -> {
       pick concat(home_state, ' (', home_country, ')') when home_state_recognized
       else 'Other'
     aggregate: finisher_count
-    order_by: finisher_count desc
+    // Ties: A-Z by label, so the 15th bar is always the same one.
+    order_by: finisher_count desc, state_label
     limit: 15
   }
 }
@@ -111,6 +112,7 @@ query: top_home_cities is filtered -> {
   where: home_city is not null and home_city != 'OTHER (SMALL PLACE)'
   group_by: city_label is home_city
   aggregate: finisher_count
-  order_by: finisher_count desc
+  // Ties: A-Z by city, so the 15th bar is always the same one.
+  order_by: finisher_count desc, city_label
   limit: 15
 }

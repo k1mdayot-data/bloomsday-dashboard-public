@@ -363,8 +363,9 @@ function Kpi({ label, value, hint }) {
   );
 }
 
-function Kpis({ givens }) {
-  const { rows, loading, error } = useQuery({ query: "overview", givens });
+// `overview` is the result of the page's one "overview" query (see Dashboard).
+function Kpis({ overview }) {
+  const { rows, loading, error } = overview;
   if (error) return <p style={{ color: "var(--dash-danger)" }}>Could not load totals: {String(error.message ?? error)}</p>;
   const r = rows?.[0] ?? {};
   const v = (f) => (loading ? "…" : f);
@@ -545,7 +546,8 @@ const STATE_NAMES = { ...US_STATES, ...CANADA, ...OTHER_STATES };
 // home_state_recognized in results.malloy (the states chart's "Other" bar).
 const stateListed = (c) => Object.hasOwn(STATE_NAMES, c) || c === "OTHER";
 // Placeholders, not places: if a country has nothing else, the list shows
-// only "All" and a hint (for example Country = Unknown).
+// only "All" and a hint (for example Country = Other / unknown, whose only
+// listed codes are ZZ and OTHER).
 const statePlace = (c) => c !== "ZZ" && c !== "OTHER";
 const stateLabel = (c) => (c === "OTHER" ? "Other (small groups)" : codeLabel(STATE_NAMES, c));
 const STATE_GROUPS = [
@@ -553,8 +555,9 @@ const STATE_GROUPS = [
   ["Canada", (c) => Object.hasOwn(CANADA, c)],
   ["Other", (c) => OTHER_ORDER.includes(c), OTHER_ORDER], // always last
 ];
-// Countries A-Z by name, then these two (Unknown last).
-const COUNTRY_LAST = ["International (other)", "Unknown"];
+// Countries A-Z by name, then "Other / unknown" last. It is the model's merge
+// of the file's two placeholder values (see home_country in results.malloy).
+const COUNTRY_LAST = ["Other / unknown"];
 
 // Option text: "Name (CODE)" when the code is known, else the code as stored.
 const codeLabel = (names, code) => (Object.hasOwn(names, code) ? `${names[code]} (${code})` : code);
@@ -710,15 +713,15 @@ function FilterBar({ applied }) {
   );
 }
 
-function CitiesChart({ givens }) {
+function CitiesChart({ givens, total }) {
   const { rows, loading, error } = useQuery({ query: "top_home_cities", givens });
-  // Total finishers for the same filters, to tell "every place is rare" apart
+  // `total` is the KPI tiles' "overview" result (same filters), reused so the
+  // query runs once. Its finisher count tells "every place is rare" apart
   // from "nothing matches" when the cities chart has no bars.
-  const total = useQuery({ query: "overview", givens });
   if (error) return <p style={{ color: "var(--dash-danger)" }}>{String(error.message ?? error)}</p>;
   if (loading && !rows) return <p style={{ color: INK_2 }}>Loading…</p>;
   if (!rows?.length) {
-    const any = (total.rows?.[0]?.finisher_count ?? 0) > 0;
+    const any = (total?.rows?.[0]?.finisher_count ?? 0) > 0;
     return <p style={{ color: INK_2 }}>{any ? "Too few places to list for this selection." : "No home cities match these filters."}</p>;
   }
   return <TipChart spec={citiesSpec} data={rows} />;
@@ -737,7 +740,7 @@ const ABOUT = [
   "This public data has no names, bib numbers, finish places or runner IDs. Ages are grouped, and very small places are grouped as 'Other'.",
   "Place names are cleaned (case, punctuation, spacing), so COEUR D'ALENE and COEUR D ALENE count as one place. Other spelling differences are not merged.",
   "Counts come from the results file and may differ slightly from Bloomsday's published totals. The 2020 and 2021 counts differ more; the cause is unconfirmed.",
-  "Countries: about 98.4% U.S., 1.5% Canada (mostly AB and BC), under 0.1% other/Unknown. State code ZZ = \"International (other)\".",
+  "Countries: about 98.4% U.S., 1.5% Canada (mostly AB and BC), under 0.1% other or unknown. \"Other / unknown\" is not a real country: it groups the international placeholder (state code ZZ) with finishers whose country could not be told from their state.",
   "No runner names are shown.",
 ];
 
@@ -770,6 +773,9 @@ export default function Dashboard({ dashboard, givens }) {
   const oneGender = singleValue(g.GENDER);
   const oneAgeGroup = singleValue(g.AGE_GROUP);
   const oneState = singleValue(g.STATE);
+  // One "overview" query for the page: the KPI tiles show it, and the cities
+  // chart reuses its total (the runtime does not merge identical queries).
+  const overview = useQuery({ query: "overview", givens });
   return (
     <div style={PAGE_THEME}>
     <div style={{ maxWidth: 1200, margin: "0 auto", padding: "20px 24px 40px", color: ASPHALT }}>
@@ -783,7 +789,7 @@ export default function Dashboard({ dashboard, givens }) {
       <FilterBar applied={givens} />
 
       <div style={{ marginTop: 16 }}>
-        <Kpis givens={givens} />
+        <Kpis overview={overview} />
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(460px, 1fr))", gap: 16, marginTop: 16 }}>
@@ -814,7 +820,7 @@ export default function Dashboard({ dashboard, givens }) {
         {oneState ? (
           <Card wide title={`Top 15 home cities in ${oneState}`}
             note="Top 15 places in the selected state. Places with fewer than 10 results in the whole file are not listed.">
-            <CitiesChart givens={givens} />
+            <CitiesChart givens={givens} total={overview} />
           </Card>
         ) : (
           <Card wide title="Top 15 states and provinces outside Washington"
