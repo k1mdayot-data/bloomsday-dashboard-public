@@ -12,21 +12,23 @@
 #(agent) Home cities with fewer than 10 rows in the whole file are grouped as 'OTHER (SMALL PLACE)', and state values with fewer than 5 rows as 'OTHER'.
 #(agent) Use local_area (or is_local) for Spokane County vs. elsewhere in Washington. It was computed before rare cities were grouped, so do not derive it from home_city.
 #(agent) About 98.4% of finishers are from the U.S., 1.5% from Canada (mostly AB and BC), and under 0.1% other or unknown. Use home_country for location. Its value 'Other / unknown' (761 rows) is not a real country: it combines the file's two placeholder values, 'International (other)' (state code ZZ, 316 rows) and 'Unknown' (445 rows).
-source: results is duckdb.sql("""
-  SELECT
-    year            AS raw_year,
-    gender          AS raw_gender,
-    age_group       AS raw_age_group,
-    city            AS raw_city,
-    state           AS raw_state,
-    country         AS raw_country,
-    finish_seconds  AS raw_finish_seconds,
-    era             AS raw_era,
-    local_area      AS raw_local_area
-  FROM 'datasets/bloomsday/results.parquet'
-""") include {
+// Read with duckdb.table() (not duckdb.sql) so `malloyyo dashboard bundle`
+// finds the parquet and copies it into the static site.
+source: results is duckdb.table('datasets/bloomsday/results.parquet') extend {
+  rename:
+    raw_year            is `year`
+    raw_gender          is gender
+    raw_age_group       is age_group
+    raw_city            is city
+    raw_state           is state
+    raw_country         is country
+    raw_finish_seconds  is finish_seconds
+    raw_era             is era
+    raw_local_area      is local_area
+} include {
   internal: *
 } extend {
+
   // ---------- When ----------
   #" The race year, 2001 to 2026.
   dimension: race_year is raw_year
