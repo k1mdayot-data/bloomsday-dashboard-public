@@ -1,0 +1,5 @@
+{
+  "dataFiles": [
+    "datasets/bloomsday/results.parquet"
+  ]
+}
