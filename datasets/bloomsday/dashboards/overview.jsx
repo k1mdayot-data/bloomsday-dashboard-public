@@ -444,6 +444,31 @@ const ctlInput = {
 };
 const ctlButton = { ...ctlInput, cursor: "pointer", padding: "4px 10px" };
 
+// ---------- Filter bar layout ----------
+// The runtime's <select> is only as wide as its current text, so with
+// flex-wrap the line breaks used to move with the selection (e.g. "All" or
+// "Idaho (ID)" vs "Washington (WA)"). Every control now has a FIXED width, wide
+// enough for its longest option at 13px (text width from Helvetica/Arial
+// metrics +8% for Segoe UI / SF, plus ~36px of padding, border and arrow), so
+// the layout depends only on the window width, never on what is picked:
+//   Age group   180  multiselect (runtime minimum); chips wrap inside the box,
+//                    so it grows taller, never wider
+//   Gender      120  "Unspecified" (~68px of text)
+//   Country     175  "United Kingdom (GB)" (~124px)
+//   State       250  "Newfoundland and Labrador (NL)" (~193px; the longest
+//                    label, longer than "District of Columbia (DC)" ~144px)
+//   Spokane     195  "Elsewhere in Washington" (~147px)
+// With 12px gaps the five slots take 968px; the filter area at the page's
+// 1200px maximum is ~989px, so at full width they sit on one line. Longer
+// text (e.g. a value from a shared link that is not in the list) is cut with
+// an ellipsis instead of widening the box.
+const W = { AGE_GROUP: 180, GENDER: 120, COUNTRY: 175, STATE: 250, LOCAL_AREA: 195, YEAR: 72 };
+const fixedSelect = (width) => ({
+  width, minWidth: width, maxWidth: width, boxSizing: "border-box",
+  overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+});
+const slot = (width) => ({ width, flex: "0 0 auto" });
+
 function YearRange() {
   const years = useGiven("YEAR_RANGE");
   const r = (years.value && filters.numberRange(years.value)) || { lo: YEAR_MIN, hi: YEAR_MAX };
@@ -454,12 +479,12 @@ function YearRange() {
     <div>
       <div style={ctlLabel}>Race years</div>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <select aria-label="From year" style={ctlInput} value={lo}
+        <select aria-label="From year" style={{ ...ctlInput, ...fixedSelect(W.YEAR) }} value={lo}
           onChange={(e) => setRange(Number(e.target.value), hi)}>
           {yearList(YEAR_MIN, hi).map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
         <span style={{ fontSize: 13, color: BASALT }}>to</span>
-        <select aria-label="To year" style={ctlInput} value={hi}
+        <select aria-label="To year" style={{ ...ctlInput, ...fixedSelect(W.YEAR) }} value={hi}
           onChange={(e) => setRange(lo, Number(e.target.value))}>
           {yearList(lo, YEAR_MAX).map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
@@ -524,7 +549,7 @@ const byText = (a, b) => a.text.localeCompare(b.text, "en", { sensitivity: "base
 
 // groups (optional): [[title, test(code)], ...]; a code goes in the first group
 // whose test passes. Empty groups are not drawn.
-function CodeSelect({ given, names, groups }) {
+function CodeSelect({ given, names, groups, width }) {
   const { value, set, spec } = useGiven(given);
   const { options, loading } = useOptions(given);
   const current = value ?? "";
@@ -550,7 +575,8 @@ function CodeSelect({ given, names, groups }) {
   }
   return (
     <Field label={spec?.tags?.label ?? given}>
-      <select value={current} onChange={(e) => set(e.target.value)} style={ctlInput}>
+      <select value={current} onChange={(e) => set(e.target.value)}
+        style={{ ...ctlInput, ...(width ? fixedSelect(width) : null) }}>
         <option value="">All</option>
         {body}
         {extra && option(extra)}
@@ -582,16 +608,20 @@ function ResetAll({ applied }) {
   };
   const atDefaults = FILTER_NAMES.every((n) => drafts[n] === dflt(n));
   const appliedDefaults = FILTER_NAMES.every((n) => (applied?.[n] ?? dflt(n)) === dflt(n));
+  // The hint sits to the RIGHT of the button (last item in the years row), so
+  // showing it never changes the row's height or moves anything.
   return (
     <div>
       <div style={ctlLabel}>&nbsp;</div>
-      <button type="button" style={ctlButton}
-        onClick={() => FILTER_NAMES.forEach((n) => setters[n](dflt(n)))}>
-        Reset all filters
-      </button>
-      {atDefaults && !appliedDefaults && (
-        <div style={{ fontSize: 11, color: DARK_LILAC, marginTop: 2 }}>Press Apply to show all data</div>
-      )}
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <button type="button" style={{ ...ctlButton, whiteSpace: "nowrap" }}
+          onClick={() => FILTER_NAMES.forEach((n) => setters[n](dflt(n)))}>
+          Reset all filters
+        </button>
+        {atDefaults && !appliedDefaults && (
+          <span style={{ fontSize: 11, color: DARK_LILAC, whiteSpace: "nowrap" }}>Press Apply to show all data</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -607,15 +637,32 @@ function FilterBar({ applied }) {
   useEffect(() => {
     if (!isWA && local.value) local.set("");
   }, [isWA, local.value]);
+  // Two rows inside the runtime's <Controls> (whose Apply/Reset pair stays at
+  // its top right, level with the first row):
+  //   1. Race years + Reset all filters. On top, so nothing in row 2 (more
+  //      age-group chips, the Spokane filter) can ever move it.
+  //   2. The filters, each in a fixed-width slot. The Spokane area slot is
+  //      always there; it is empty unless Home state is WA, so showing the
+  //      filter fills a reserved space instead of pushing anything.
+  // Narrow windows wrap row 2 at the same place whatever is selected, because
+  // every slot (the empty Spokane one too) has a fixed width.
   return (
     <Controls>
-      <Given name="AGE_GROUP" />
-      <Given name="GENDER" />
-      <CodeSelect given="COUNTRY" names={COUNTRY_NAMES} />
-      <CodeSelect given="STATE" names={STATE_NAMES} groups={STATE_GROUPS} />
-      {isWA && <Given name="LOCAL_AREA" />}
-      <YearRange />
-      <ResetAll applied={applied} />
+      <div style={{ flex: "1 1 100%", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
+          <YearRange />
+          <ResetAll applied={applied} />
+        </div>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+          <div style={slot(W.AGE_GROUP)}><Given name="AGE_GROUP" style={{ width: W.AGE_GROUP, boxSizing: "border-box" }} /></div>
+          <div style={slot(W.GENDER)}><Given name="GENDER" style={fixedSelect(W.GENDER)} /></div>
+          <div style={slot(W.COUNTRY)}><CodeSelect given="COUNTRY" names={COUNTRY_NAMES} width={W.COUNTRY} /></div>
+          <div style={slot(W.STATE)}><CodeSelect given="STATE" names={STATE_NAMES} groups={STATE_GROUPS} width={W.STATE} /></div>
+          <div style={slot(W.LOCAL_AREA)} aria-hidden={isWA ? undefined : true}>
+            {isWA && <Given name="LOCAL_AREA" style={fixedSelect(W.LOCAL_AREA)} />}
+          </div>
+        </div>
+      </div>
     </Controls>
   );
 }
