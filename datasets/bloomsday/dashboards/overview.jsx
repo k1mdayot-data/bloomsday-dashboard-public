@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Controls, Given, VegaChart, filters, givenSpecs, useGiven, useQuery } from "@malloyyo/dashboard";
+import { Controls, Field, Given, VegaChart, filters, givenSpecs, useGiven, useOptions, useQuery } from "@malloyyo/dashboard";
 
 // Layout and charts for the Bloomsday overview. Every query named here is
 // defined in overview.malloy and applies all six filters. The Spokane area filter is shown only when Home state is WA. The dashboard uses
@@ -469,6 +469,96 @@ function YearRange() {
   );
 }
 
+// ---------- Home country and Home state / province controls ----------
+// The runtime's <Given> dropdown is a flat list in the order its suggest query
+// returns (givens.malloy sorts by number of results) and cannot group options.
+// CodeSelect keeps everything else the same: the options still come from the
+// same suggest query (so states still narrow to the chosen country), "All" is
+// first and means no filter, and each option's value is filters.oneOf(code),
+// exactly what <Given> stores. So queries, the WA check and Reset all filters
+// see the same code. Only the text shown changes: "Washington (WA)".
+const COUNTRY_NAMES = {
+  AU: "Australia", CA: "Canada", CR: "Costa Rica", ES: "Spain", FR: "France",
+  GB: "United Kingdom", HK: "Hong Kong", IE: "Ireland", KE: "Kenya", MX: "Mexico",
+  NZ: "New Zealand", TR: "Türkiye", US: "United States",
+};
+
+// State codes are grouped by the code alone (the filter is on the code). Note
+// the state code CA is California; Canada is the COUNTRY code CA.
+const US_STATES = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
+  CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia",
+  FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois",
+  IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana",
+  ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota",
+  MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada",
+  NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York",
+  NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon",
+  PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota",
+  TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia",
+  WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
+};
+const CANADA = {
+  AB: "Alberta", BC: "British Columbia", MB: "Manitoba", NB: "New Brunswick",
+  NL: "Newfoundland and Labrador", NS: "Nova Scotia", NT: "Northwest Territories",
+  NU: "Nunavut", ON: "Ontario", PE: "Prince Edward Island", QC: "Quebec",
+  SK: "Saskatchewan", YT: "Yukon",
+};
+// Named codes in "Other / unrecognized": U.S. territories, military mail, ZZ.
+// Any other code (OTHER, foreign or unclear codes) is shown as stored.
+const OTHER_STATES = {
+  PR: "Puerto Rico", GU: "Guam", VI: "U.S. Virgin Islands", AS: "American Samoa",
+  MP: "Northern Mariana Islands", AA: "Armed Forces Americas",
+  AE: "Armed Forces Europe", AP: "Armed Forces Pacific", ZZ: "International (other)",
+};
+const STATE_NAMES = { ...US_STATES, ...CANADA, ...OTHER_STATES };
+const STATE_GROUPS = [
+  ["U.S. states and DC", (c) => Object.hasOwn(US_STATES, c)],
+  ["Canada", (c) => Object.hasOwn(CANADA, c)],
+  ["Other / unrecognized", () => true],
+];
+
+// Option text: "Name (CODE)" when the code is known, else the code as stored.
+const codeLabel = (names, code) => (Object.hasOwn(names, code) ? `${names[code]} (${code})` : code);
+const byText = (a, b) => a.text.localeCompare(b.text, "en", { sensitivity: "base", numeric: true });
+
+// groups (optional): [[title, test(code)], ...]; a code goes in the first group
+// whose test passes. Empty groups are not drawn.
+function CodeSelect({ given, names, groups }) {
+  const { value, set, spec } = useGiven(given);
+  const { options, loading } = useOptions(given);
+  const current = value ?? "";
+  const items = (loading ? [] : options)
+    .map((o) => String(o))
+    .map((code) => ({ code, value: filters.oneOf(code), text: codeLabel(names, code) }))
+    .sort(byText);
+  // Like <Given>: keep the current pick selectable while the list loads or if
+  // it is not in the list (for example a value from a shared link).
+  const extra = current !== "" && !items.some((o) => o.value === current)
+    ? { value: current, text: (filters.values(current) ?? [current]).map((c) => codeLabel(names, c)).join(", ") }
+    : null;
+  const option = (o) => <option key={o.value} value={o.value}>{o.text}</option>;
+  let body;
+  if (groups) {
+    const buckets = groups.map(([title]) => ({ title, list: [] }));
+    for (const o of items) buckets[groups.findIndex(([, test]) => test(o.code))].list.push(o);
+    body = buckets.filter((b) => b.list.length).map((b) => (
+      <optgroup key={b.title} label={b.title}>{b.list.map(option)}</optgroup>
+    ));
+  } else {
+    body = items.map(option);
+  }
+  return (
+    <Field label={spec?.tags?.label ?? given}>
+      <select value={current} onChange={(e) => set(e.target.value)} style={ctlInput}>
+        <option value="">All</option>
+        {body}
+        {extra && option(extra)}
+      </select>
+    </Field>
+  );
+}
+
 // The runtime's own Reset only throws away edits that were not applied yet, so
 // it is greyed out right after Apply and never brings back the defaults. Its
 // Apply/Reset logic is not exposed to dashboards, so this button puts every
@@ -521,8 +611,8 @@ function FilterBar({ applied }) {
     <Controls>
       <Given name="AGE_GROUP" />
       <Given name="GENDER" />
-      <Given name="COUNTRY" />
-      <Given name="STATE" />
+      <CodeSelect given="COUNTRY" names={COUNTRY_NAMES} />
+      <CodeSelect given="STATE" names={STATE_NAMES} groups={STATE_GROUPS} />
       {isWA && <Given name="LOCAL_AREA" />}
       <YearRange />
       <ResetAll applied={applied} />
@@ -633,12 +723,12 @@ export default function Dashboard({ dashboard, givens }) {
 
         {oneState ? (
           <Card wide title={`Top 15 home cities in ${oneState}`}
-            note="Top 15 places in the selected state. Places with fewer than 10 finishers in the whole file are not listed.">
+            note="Top 15 places in the selected state. Places with fewer than 10 results in the whole file are not listed.">
             <CitiesChart givens={givens} />
           </Card>
         ) : (
           <Card wide title="Top 15 states and provinces outside Washington"
-            note="State values with fewer than 5 rows in the whole file are grouped as OTHER.">
+            note="State values with fewer than 5 results in the whole file are grouped as OTHER.">
             <StatesChart givens={givens} />
           </Card>
         )}
