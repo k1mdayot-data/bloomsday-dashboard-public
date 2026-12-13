@@ -19,16 +19,16 @@ source: filtered is results extend {
     race_year ~ $YEAR_RANGE
 }
 
-#" Who ran Bloomsday 2001-2026, how fast, and where they came from. See "About this data" at the bottom of the page.
-# artifact { title="Bloomsday Finishers, 2001-2026" autorun=false } dashboard { columns=4 }
+#" See who crossed the finish line from 2001 to 2026, how fast people finished, and where runners and walkers came from. Notes on the data are at the bottom of the page.
+# artifact { title="Bloomsday Finishers (2001-2026)" autorun=false } dashboard { columns=4 }
 query: overview is filtered -> {
   # colspan=1
   aggregate:
     # label="Finishers"
     finisher_count
-    # label="Median finish time (seconds)"
+    # label="Typical finish time (seconds)"
     median_finish_seconds
-    # label="Female share"
+    # label="Female finishers"
     pct_female
 }
 

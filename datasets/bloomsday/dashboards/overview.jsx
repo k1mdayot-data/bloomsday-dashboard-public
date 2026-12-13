@@ -118,7 +118,7 @@ function medianSpec(showVirtualBand, showChipMarker, ticks) {
       x: { field: "race_year", type: "quantitative", title: "Race year", scale: { zero: false, nice: false },
            axis: { format: "d", tickMinStep: 1 } },
       y: {
-        field: "median_finish_seconds", type: "quantitative", title: "Median finish time (h:mm)",
+        field: "median_finish_seconds", type: "quantitative", title: "Typical finish time (h:mm)",
         scale: { zero: false, domain: [ticks[0], ticks[ticks.length - 1]] },
         axis: { labelExpr: HMM, values: ticks },
       },
@@ -138,7 +138,7 @@ function medianSpec(showVirtualBand, showChipMarker, ticks) {
         { field: "race_year", type: "quantitative", title: "Race year", format: "d" },
         { field: "gender_label", type: "nominal", title: "Gender" },
         { field: "race_format_label", type: "nominal", title: "Race format" },
-        { field: "median_hms", type: "nominal", title: "Median finish time (h:mm:ss)" },
+        { field: "median_hms", type: "nominal", title: "Typical finish time (h:mm:ss)" },
       ],
     },
   };
@@ -414,11 +414,10 @@ function Kpis({ overview }) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
       <Kpi label="Finishers" value={v(fmtInt(r.finisher_count))} />
-      <Kpi label="Median finish time" value={v(fmtHms(r.median_finish_seconds))} hint="In person, ages 5+ or unknown" />
-      <Kpi label="Median pace (est.)"
-        value={v(r.median_finish_seconds == null ? "–" : `${fmtMss(r.median_finish_seconds / COURSE_MILES)} /mi`)}
-        hint="Median time ÷ 7.46 mi" />
-      <Kpi label="Female share" value={v(fmtPct(r.pct_female))} />
+      <Kpi label="Typical finish time" value={v(fmtHms(r.median_finish_seconds))} />
+      <Kpi label="Typical pace (est.)"
+        value={v(r.median_finish_seconds == null ? "–" : `${fmtMss(r.median_finish_seconds / COURSE_MILES)} /mi`)} />
+      <Kpi label="Female finishers" value={v(fmtPct(r.pct_female))} />
     </div>
   );
 }
@@ -565,11 +564,9 @@ function StateMap({ givens }) {
     } else {
       body = (
         <>
-          {wa > 0 && (
-            <p style={{ margin: "0 0 8px", fontSize: 13, lineHeight: 1.4, color: INK }}>
-              Washington ({fmtInt(wa)} results, {fmtPct(total ? wa / total : 0)}) is not shaded so the other states are visible. Canada, DC, U.S. territories and military codes are not on the map, but they count in every total.
-            </p>
-          )}
+          <p style={{ margin: "4px 0 10px", fontSize: 13, lineHeight: 1.4, color: INK }}>
+            Darker shade = more finishers. Washington ({`${Math.round((total ? wa / total : 0) * 100)}%`} of finishers) is left unshaded so differences between other states stand out. Canada, DC and U.S. territories aren't shown on the map, but are included in all totals.
+          </p>
           <TipChart spec={mapSpec(height)} data={features} />
         </>
       );
@@ -950,7 +947,7 @@ function weatherSpec(showVirtualBand) {
         encoding: {
           x: { datum: 2020.5, type: "quantitative" },
           y: { value: 0 },
-          text: { value: ["No race", "day"] },
+          text: { value: ["Virtual", "races"] },
         },
       },
       line,
@@ -970,7 +967,7 @@ function weatherScatterSpec(ticks, timings) {
     encoding: {
       x: { field: "temp_high_f", type: "quantitative", title: "Race-day high temperature (°F)", scale: { zero: false } },
       y: {
-        field: "median_finish_seconds", type: "quantitative", title: "Median finish time (h:mm)",
+        field: "median_finish_seconds", type: "quantitative", title: "Typical finish time (h:mm)",
         scale: { zero: false, domain: [ticks[0], ticks[ticks.length - 1]] },
         axis: { labelExpr: HMM, values: ticks },
       },
@@ -989,7 +986,7 @@ function weatherScatterSpec(ticks, timings) {
             { field: "race_year", type: "quantitative", title: "Race year", format: "d" },
             { field: "race_date_label", type: "nominal", title: "Race date" },
             { field: "temp_high_f", type: "quantitative", title: "High (°F)", format: ".1f" },
-            { field: "median_hms", type: "nominal", title: "Median finish time (h:mm:ss)" },
+            { field: "median_hms", type: "nominal", title: "Typical finish time (h:mm:ss)" },
             { field: "time_count", type: "quantitative", title: "Finish times", format: "," },
             { field: "timing", type: "nominal", title: "Timing" },
           ],
@@ -1005,7 +1002,7 @@ function WeatherByYear({ weather }) {
   const { rows, loading, error } = weather;
   if (error) return <p style={{ color: "var(--dash-danger)" }}>{String(error.message ?? error)}</p>;
   if (loading && !rows) return emptyMsg("Loading…");
-  if (!rows?.length) return emptyMsg("No race day in the selected years (2020 and 2021 were virtual).");
+  if (!rows?.length) return emptyMsg("No in-person race in the selected years (2020 and 2021 were virtual).");
   const data = rows.map((d) => ({
     ...d,
     race_date_label: isoDate(d.race_date),
@@ -1055,11 +1052,11 @@ function WeatherSection({ givens }) {
       <h2 style={{ margin: "6px 0 0", fontSize: 18, fontWeight: 600, color: DARK_LILAC }}>Race-day weather</h2>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(460px, 1fr))", gap: 16, marginTop: 10 }}>
         <Card title="Race-day weather by year"
-          note="High temperature on race day. The line breaks at 2020-2021: no race day (virtual years). Hover for low, precipitation and wind.">
+          note="Spokane high temperature on race day (2020–2021 were virtual)">
           <WeatherByYear weather={weather} />
         </Card>
         <Card title="Warmer days and finish times"
-          note="One point per year (hover for the year), with the current filters. Median finish time: in person, ages 5+ or unknown. Squares (2001-05) are likely gun times, before chip timing.">
+          note="Typical (middle) finish time by year — in-person finishers">
           <WeatherScatter weather={weather} givens={givens} />
         </Card>
       </div>
@@ -1077,11 +1074,12 @@ function WeatherSection({ givens }) {
 const ABOUT = [
   "Virtual years: 2020 and 2021 were virtual, and 2022 was partly virtual. These virtual-year results are not comparable with in-person times.",
   "2022 virtual runners were identified during cleaning, before the public file was made, as the 2022 rows with no finishing place (inferred; 5,275 rows vs 5,276 in Bloomsday's table). Unplaced rows in 2023-2026 were not classified and are counted as in-person.",
-  "Time stats (median time and pace) use in-person years, ages 5+ or unknown (39 in-person rows have no age), and medians.",
-  "Chip timing began in 2006, which likely explains the ~20-minute drop in median finish time between 2005 and 2006.",
+  "Typical finish time and pace are the median: half of finishers were faster and half were slower. They use in-person years only, ages 5+ or unknown (39 in-person rows have no age). Pace is an estimate: the median time divided by the 7.46-mile course (12 km).",
+  "The lines on the typical-time chart break at the virtual years 2020-2021.",
+  "The gender and age charts show each year's share of finishers. In the age chart, the youngest groups are on top and gray means age unknown.",
+  "Chip timing began in 2006, which likely explains the ~20-minute drop in typical finish time between 2005 and 2006.",
   "The Under 5 group includes strollers. The 22:58:27 finish is a verified special finish.",
-  "The pace KPI is an estimate: median time ÷ 7.46 miles (12 km).",
-  "With no filters: Finishers = all 1,016,823 rows. Median and pace = the 949,058 in-person rows with ages 5+ or unknown.",
+  "With no filters: Finishers = all 1,016,823 rows. Typical time and pace = the 949,058 in-person rows with ages 5+ or unknown.",
   "This public data has no names, bib numbers, finish places or runner IDs. Ages are grouped, and very small places are grouped as 'Other'.",
   "Place names are cleaned (case, punctuation, spacing), so COEUR D'ALENE and COEUR D ALENE count as one place. Other spelling differences are not merged.",
   "Counts come from the results file and may differ slightly from Bloomsday's published totals. The 2020 and 2021 counts differ more; the cause is unconfirmed.",
@@ -1095,6 +1093,12 @@ function AboutData() {
       <summary style={{ cursor: "pointer", fontSize: 16, fontWeight: 600, color: DARK_LILAC }}>About this data</summary>
       <ul style={{ margin: "10px 0 0", paddingLeft: 20, fontSize: 13, lineHeight: 1.5, color: INK }}>
         {ABOUT.map((t) => <li key={t} style={{ marginBottom: 4 }}>{t}</li>)}
+        <li style={{ marginBottom: 4 }}>
+          Race-day weather: the high temperature on race day, with the line breaking at 2020-2021 because those
+          were virtual. Hover for the low, precipitation and wind. The weather scatter shows one point per year
+          (hover for the year), follows the current filters, and the 2001-2005 squares are likely gun times,
+          before chip timing.
+        </li>
         <li style={{ marginBottom: 4 }}>
           Race-day weather (weather.parquet, one row per in-person year) is modeled weather from the ERA5
           reanalysis for the grid cell nearest the Spokane area, not station readings: whole-day high, low,
@@ -1130,7 +1134,7 @@ export default function Dashboard({ dashboard, givens }) {
     <div style={PAGE_THEME}>
     <div style={{ maxWidth: 1200, margin: "0 auto", padding: "20px 24px 40px", color: ASPHALT }}>
       <h1 style={{ margin: "0 0 6px", fontSize: 26, fontWeight: 700, color: DARK_LILAC }}>
-        {dashboard?.title ?? "Bloomsday Finishers, 2001-2026"}
+        {dashboard?.title ?? "Bloomsday Finishers (2001-2026)"}
       </h1>
       <p style={{ margin: "0 0 16px", fontSize: 15, lineHeight: 1.5, color: ASPHALT, maxWidth: 900 }}>
         Who ran Bloomsday from 2001 to 2026, how fast, and where they came from.
@@ -1148,21 +1152,18 @@ export default function Dashboard({ dashboard, givens }) {
           <TipChart spec={finishersSpec} query="finishers_by_year" givens={givens} />
         </Card>
 
-        <Card title="Median finish time by gender"
-          note="In person, ages 5+ or unknown. The line breaks at the virtual years.">
+        <Card title="Typical finish time by gender">
           <MedianChart givens={givens} />
         </Card>
 
         {!oneGender && (
-          <Card title="Gender share"
-            note="Share of each year's finishers.">
+          <Card title="Gender">
             <TipChart spec={genderShareSpec} query="gender_share_by_year" givens={givens} />
           </Card>
         )}
 
         {!oneAgeGroup && (
-          <Card wide title="Age mix by year"
-            note="Share of each year's finishers, youngest on top. Gray = age unknown.">
+          <Card wide title="Ages by year">
             <TipChart spec={ageMixSpec} query="age_mix_by_year" givens={givens} />
           </Card>
         )}
@@ -1176,8 +1177,7 @@ export default function Dashboard({ dashboard, givens }) {
           </Card>
         ) : (
           <>
-          <Card wide title="Finishers by home state"
-            note="Darker lilac = more finishers (log scale: each step is 10 times more).">
+          <Card wide title="Finishers by home state">
             <StateMap givens={givens} />
           </Card>
           <Card wide title="Top 15 states and provinces outside Washington"
