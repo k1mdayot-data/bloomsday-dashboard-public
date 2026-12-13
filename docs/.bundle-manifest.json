@@ -1,5 +1,6 @@
 {
   "dataFiles": [
-    "datasets/bloomsday/results.parquet"
+    "datasets/bloomsday/results.parquet",
+    "datasets/bloomsday/weather.parquet"
   ]
 }
