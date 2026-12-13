@@ -891,6 +891,187 @@ function CitiesChart({ givens, total }) {
   return <TipChart spec={citiesSpec} data={rows} />;
 }
 
+// ---------- Race-day weather ----------
+// race_day_weather (weather.parquet, modeled ERA5 weather via Open-Meteo) has
+// one row per in-person year and follows only the Race years filter. The
+// scatter joins it here, by race_year, to median_time_by_year (all filters),
+// so the results source gets no join.
+const OPEN_METEO_URL = "https://open-meteo.com/";
+// Fewest finish times a year needs to get a point on the scatter. 1 = the same
+// rule as the median chart, which shows any year that has a finish time (it has
+// no larger minimum). Raise this to hide years with thin medians.
+const MIN_TIMES_PER_YEAR = 1;
+const TIMING = ["Chip time (2006 on)", "Likely gun time (2001-05)"];
+
+// Dates arrive as an ISO string (dev server) or a Date / epoch number (DuckDB-WASM).
+const isoDate = (v) => {
+  if (v == null) return "";
+  if (typeof v === "string") return v.slice(0, 10);
+  const d = v instanceof Date ? v : new Date(Number(v));
+  return isNaN(d) ? "" : d.toISOString().slice(0, 10);
+};
+
+const weatherTooltip = [
+  { field: "race_year", type: "quantitative", title: "Race year", format: "d" },
+  { field: "race_date_label", type: "nominal", title: "Race date" },
+  { field: "temp_high_f", type: "quantitative", title: "High (°F)", format: ".1f" },
+  { field: "temp_low_f", type: "quantitative", title: "Low (°F)", format: ".1f" },
+  { field: "precip_in", type: "quantitative", title: "Precipitation (in)", format: ".2f" },
+  { field: "wind_max_mph", type: "quantitative", title: "Max wind (mph)", format: ".1f" },
+];
+
+// High temperature by year. Precipitation is in the tooltip only: most race
+// days are dry (0.00 in) and the wettest is 0.51 in, so bars on a second axis
+// would be mostly empty and easy to misread against the temperature axis.
+// `segment` breaks the line at the virtual years, as in the median chart.
+function weatherSpec(showVirtualBand) {
+  const line = {
+    mark: { type: "line", color: LILAC, strokeWidth: 2, point: { size: 40, filled: true, color: LILAC }, tooltip: true },
+    encoding: {
+      x: { field: "race_year", type: "quantitative", title: "Race year", scale: { zero: false, nice: false },
+           axis: { format: "d", tickMinStep: 1 } },
+      y: { field: "temp_high_f", type: "quantitative", title: "High temperature (°F)", scale: { zero: false } },
+      detail: { field: "segment", type: "nominal" },
+      tooltip: weatherTooltip,
+    },
+  };
+  if (!showVirtualBand) return { config, width: "container", height: 260, ...line };
+  return {
+    config, width: "container", height: 260,
+    layer: [
+      {
+        data: ONE_ROW,
+        mark: { type: "rect", color: GOLD_TINT },
+        encoding: { x: { datum: 2019.5, type: "quantitative" }, x2: { datum: 2021.5 } },
+      },
+      {
+        data: ONE_ROW,
+        mark: { type: "text", color: INK_2, fontSize: 11, baseline: "top", dy: 4 },
+        encoding: {
+          x: { datum: 2020.5, type: "quantitative" },
+          y: { value: 0 },
+          text: { value: ["No race", "day"] },
+        },
+      },
+      line,
+    ],
+  };
+}
+
+// Race-day high (x) against the year's median finish time (y, h:mm). 2001-05
+// are likely gun times (~20 min slower than chip times), so they get their own
+// shape and color: navy squares vs lilac circles, which differ in shape and
+// lightness as well as hue (readable in color-blind vision).
+function weatherScatterSpec(ticks, timings) {
+  const range = (all) => timings.map((t) => all[TIMING.indexOf(t)]);
+  return {
+    config, width: "container", height: 260,
+    transform: [{ calculate: HMS_CALC("median_finish_seconds"), as: "median_hms" }],
+    encoding: {
+      x: { field: "temp_high_f", type: "quantitative", title: "Race-day high temperature (°F)", scale: { zero: false } },
+      y: {
+        field: "median_finish_seconds", type: "quantitative", title: "Median finish time (h:mm)",
+        scale: { zero: false, domain: [ticks[0], ticks[ticks.length - 1]] },
+        axis: { labelExpr: HMM, values: ticks },
+      },
+    },
+    // Tooltips name the year; no text labels, because neighbouring years'
+    // labels overlap at this card's width (Vega-Lite cannot move them apart).
+    layer: [
+      {
+        mark: { type: "point", filled: true, size: 70, opacity: 0.9, tooltip: true },
+        encoding: {
+          color: { field: "timing", type: "nominal", title: "Timing",
+                   scale: { domain: timings, range: range([LILAC, SKY]) }, legend: { orient: "top", labelLimit: 320 } },
+          shape: { field: "timing", type: "nominal", title: "Timing",
+                   scale: { domain: timings, range: range(["circle", "square"]) }, legend: { orient: "top", labelLimit: 320 } },
+          tooltip: [
+            { field: "race_year", type: "quantitative", title: "Race year", format: "d" },
+            { field: "race_date_label", type: "nominal", title: "Race date" },
+            { field: "temp_high_f", type: "quantitative", title: "High (°F)", format: ".1f" },
+            { field: "median_hms", type: "nominal", title: "Median finish time (h:mm:ss)" },
+            { field: "time_count", type: "quantitative", title: "Finish times", format: "," },
+            { field: "timing", type: "nominal", title: "Timing" },
+          ],
+        },
+      },
+    ],
+  };
+}
+
+const emptyMsg = (text) => <p style={{ color: INK_2 }}>{text}</p>;
+
+function WeatherByYear({ weather }) {
+  const { rows, loading, error } = weather;
+  if (error) return <p style={{ color: "var(--dash-danger)" }}>{String(error.message ?? error)}</p>;
+  if (loading && !rows) return emptyMsg("Loading…");
+  if (!rows?.length) return emptyMsg("No race day in the selected years (2020 and 2021 were virtual).");
+  const data = rows.map((d) => ({
+    ...d,
+    race_date_label: isoDate(d.race_date),
+    segment: d.race_year < 2020 ? "2001-2019" : "2022-2026",
+  }));
+  const years = data.map((d) => d.race_year);
+  const showBand = Math.min(...years) < 2020 && Math.max(...years) > 2021;
+  return <TipChart spec={weatherSpec(showBand)} data={data} />;
+}
+
+function WeatherScatter({ weather, givens }) {
+  const medians = useQuery({ query: "median_time_by_year", givens });
+  const error = medians.error ?? weather.error;
+  if (error) return <p style={{ color: "var(--dash-danger)" }}>{String(error.message ?? error)}</p>;
+  if ((medians.loading && !medians.rows) || (weather.loading && !weather.rows)) return emptyMsg("Loading…");
+  const byYear = new Map((weather.rows ?? []).map((w) => [w.race_year, w]));
+  const data = [];
+  for (const m of medians.rows ?? []) {
+    const w = byYear.get(m.race_year);
+    if (!w || w.temp_high_f == null || m.median_finish_seconds == null) continue;
+    if ((m.time_count ?? 0) < MIN_TIMES_PER_YEAR) continue;
+    data.push({
+      race_year: m.race_year,
+      race_date_label: isoDate(w.race_date),
+      temp_high_f: w.temp_high_f,
+      median_finish_seconds: m.median_finish_seconds,
+      time_count: m.time_count,
+      timing: m.race_year < 2006 ? TIMING[1] : TIMING[0],
+    });
+  }
+  if (!data.length) return emptyMsg("No in-person finish times match these filters.");
+  const ticks = clockTicks(data.map((d) => d.median_finish_seconds));
+  const timings = TIMING.filter((t) => data.some((d) => d.timing === t));
+  return <TipChart spec={weatherScatterSpec(ticks, timings)} data={data} />;
+}
+
+const linkStyle = { color: DARK_LILAC, textDecoration: "underline" };
+const OpenMeteoLink = () => (
+  <a href={OPEN_METEO_URL} target="_blank" rel="noopener noreferrer" style={linkStyle}>Weather data by Open-Meteo.com</a>
+);
+
+function WeatherSection({ givens }) {
+  // One weather query, shared by both charts.
+  const weather = useQuery({ query: "race_day_weather", givens });
+  return (
+    <section style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+      <h2 style={{ margin: "6px 0 0", fontSize: 18, fontWeight: 600, color: DARK_LILAC }}>Race-day weather</h2>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(460px, 1fr))", gap: 16, marginTop: 10 }}>
+        <Card title="Race-day weather by year"
+          note="High temperature on race day. The line breaks at 2020-2021: no race day (virtual years). Hover for low, precipitation and wind.">
+          <WeatherByYear weather={weather} />
+        </Card>
+        <Card title="Warmer days and finish times"
+          note="One point per year (hover for the year), with the current filters. Median finish time: in person, ages 5+ or unknown. Squares (2001-05) are likely gun times, before chip timing.">
+          <WeatherScatter weather={weather} givens={givens} />
+        </Card>
+      </div>
+      <p style={{ margin: "8px 0 0", fontSize: 13, lineHeight: 1.4, color: BASALT }}>
+        Modeled daily weather (ERA5 via Open-Meteo) for the Spokane area on race day, not station readings or
+        conditions during the race. Temperature is one of many factors; this shows a pattern, not a cause.{" "}
+        <OpenMeteoLink /> (CC BY 4.0).
+      </p>
+    </section>
+  );
+}
+
 // ---------- About this data ----------
 // Every caveat lives here, in one collapsible note at the bottom of the page.
 const ABOUT = [
@@ -914,6 +1095,11 @@ function AboutData() {
       <summary style={{ cursor: "pointer", fontSize: 16, fontWeight: 600, color: DARK_LILAC }}>About this data</summary>
       <ul style={{ margin: "10px 0 0", paddingLeft: 20, fontSize: 13, lineHeight: 1.5, color: INK }}>
         {ABOUT.map((t) => <li key={t} style={{ marginBottom: 4 }}>{t}</li>)}
+        <li style={{ marginBottom: 4 }}>
+          Race-day weather (weather.parquet, one row per in-person year) is modeled weather from the ERA5
+          reanalysis for the grid cell nearest the Spokane area, not station readings: whole-day high, low,
+          precipitation and maximum wind on the first Sunday of May. <OpenMeteoLink /> (CC BY 4.0).
+        </li>
       </ul>
     </details>
   );
@@ -980,6 +1166,8 @@ export default function Dashboard({ dashboard, givens }) {
             <TipChart spec={ageMixSpec} query="age_mix_by_year" givens={givens} />
           </Card>
         )}
+
+        <WeatherSection givens={givens} />
 
         {oneState ? (
           <Card wide title={`Top 15 home cities in ${oneState}`}

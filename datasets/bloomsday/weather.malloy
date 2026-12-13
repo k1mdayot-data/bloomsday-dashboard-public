@@ -1,0 +1,40 @@
+##! experimental.access_modifiers
+
+// Race-day weather for Spokane, one row per in-person Bloomsday year.
+// Built by ~/fetch_weather.py (outside the repo) from the Open-Meteo historical
+// archive API, ERA5 reanalysis. Weather data by Open-Meteo.com (CC BY 4.0),
+// https://open-meteo.com/
+// Read with duckdb.table() (not duckdb.sql) so `malloyyo dashboard bundle`
+// finds the parquet and copies it into the static site.
+
+#" Race-day weather in Spokane, one row per in-person Bloomsday year (2001-2019 and 2022-2026; the virtual years 2020 and 2021 have no row). Values are modeled weather (ERA5 reanalysis via Open-Meteo.com, CC BY 4.0) for the grid cell nearest downtown Spokane, not station readings.
+#(agent) Grain: one row per race year. Join to results on race_year. Race day = the first Sunday of May. Daily values in the America/Los_Angeles time zone, for the whole day, not just race hours. ERA5 cells are about 25 km across, so values are area averages.
+source: weather is duckdb.table('datasets/bloomsday/weather.parquet') extend {
+  rename:
+    raw_year         is `year`
+    raw_race_date    is race_date
+    raw_temp_high_f  is temp_high_f
+    raw_temp_low_f   is temp_low_f
+    raw_precip_in    is precip_in
+    raw_wind_max_mph is wind_max_mph
+} include {
+  internal: *
+} extend {
+  #" The race year (2001-2019, 2022-2026). Matches race_year in results.
+  dimension: race_year is raw_year
+
+  #" Race day: the first Sunday of May that year.
+  dimension: race_date is raw_race_date
+
+  #" Highest air temperature on race day, in °F (2 m above ground). Modeled weather (ERA5 reanalysis via Open-Meteo), not a station reading.
+  dimension: temp_high_f is raw_temp_high_f
+
+  #" Lowest air temperature on race day, in °F (2 m above ground). Modeled weather (ERA5 reanalysis via Open-Meteo), not a station reading.
+  dimension: temp_low_f is raw_temp_low_f
+
+  #" Total precipitation on race day, in inches (whole day). Modeled weather (ERA5 reanalysis via Open-Meteo), not a station reading.
+  dimension: precip_in is raw_precip_in
+
+  #" Strongest wind on race day, in mph (10 m above ground). Modeled weather (ERA5 reanalysis via Open-Meteo), not a station reading.
+  dimension: wind_max_mph is raw_wind_max_mph
+}

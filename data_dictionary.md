@@ -22,6 +22,12 @@ fields are not fully included.
 There is no ID or key column. Rows are in a random order (shuffled with a fixed seed), so the
 order of rows says nothing about bib numbers or finishing order.
 
+## Other files
+
+| File | Rows | Meaning |
+|---|---|---|
+| `datasets/bloomsday/weather.parquet` | 24 | Race-day weather, one row per in-person year (no 2020 or 2021). Columns: year (integer), race_date (date, first Sunday of May), temp_high_f, temp_low_f (°F), precip_in (inches, whole day), wind_max_mph (mph, 10 m). Modeled weather (ERA5 reanalysis via the Open-Meteo archive API) for the grid cell nearest the Spokane area, not station readings. No personal data. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). |
+
 ## What was removed or grouped, and why
 
 This file was minimized from a fuller private file, to lower the chance that anyone could

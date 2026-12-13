@@ -6,6 +6,7 @@
 
 import "../results.malloy"
 import "../givens.malloy"
+import "../weather.malloy"
 
 // One place for the filters: every tile query starts from this source.
 source: filtered is results extend {
@@ -128,4 +129,23 @@ query: home_state_map is filtered -> {
     aggregate: finisher_count
     order_by: finisher_count desc, home_state
   }
+}
+
+#" Race-day weather, one row per in-person year in the Race years range (no row for the virtual years 2020-2021).
+#" Modeled weather (ERA5 reanalysis via Open-Meteo.com, CC BY 4.0), not station readings. Only the year filter applies: weather does not depend on who ran.
+query: race_day_weather is weather -> {
+  where: race_year ~ $YEAR_RANGE
+  group_by: race_year, race_date, temp_high_f, temp_low_f, precip_in, wind_max_mph
+  order_by: race_year
+}
+
+#" Median finish time (seconds) by year for all genders together, for the weather scatter. Same exclusions as the median chart: in-person rows, ages 5+ or unknown.
+#" time_count = how many finish times the median uses. The page joins these rows to race_day_weather by race_year.
+query: median_time_by_year is filtered -> {
+  where: is_in_person
+  group_by: race_year
+  aggregate:
+    median_finish_seconds
+    time_count is count() { where: age_group != 'Under 5' }
+  order_by: race_year
 }
